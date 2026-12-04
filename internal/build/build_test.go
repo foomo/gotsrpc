@@ -35,6 +35,7 @@ func TestBuildRegeneratesAfterRemovingGeneratedFiles(t *testing.T) {
 
 	// a stale generated file that no longer parses must not survive into the load
 	stale := filepath.Join(dir, "gotsrpc_gen.go")
+
 	write("gotsrpc_gen.go", "package tmp\n\nthis is not go\n")
 
 	require.NoError(t, build.Build(conf, t.TempDir(), t.TempDir()))

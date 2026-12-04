@@ -1,4 +1,4 @@
-package parser
+package parser_test
 
 import (
 	"path/filepath"
@@ -8,39 +8,46 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/foomo/gotsrpc/v3/config"
+	"github.com/foomo/gotsrpc/v3/internal/parser"
 )
 
-func TestParsePackageMemoizes(t *testing.T) {
+func moduleNamespace(t *testing.T) config.Namespace {
+	t.Helper()
+
 	root, err := filepath.Abs("../..")
 	require.NoError(t, err)
 
-	gomod := config.Namespace{Name: "github.com/foomo/gotsrpc/v3", Path: root}
+	return config.Namespace{Name: "github.com/foomo/gotsrpc/v3", Path: root}
+}
+
+func TestParsePackageMemoizes(t *testing.T) {
+	gomod := moduleNamespace(t)
+
 	const packageName = "github.com/foomo/gotsrpc/v3/tests/common"
 
-	t.Cleanup(func() { Forget(gomod, packageName) })
+	t.Cleanup(func() { parser.Forget(gomod, packageName) })
 
-	first, err := parsePackage(nil, gomod, packageName)
+	first, err := parser.ParsePackage(gomod, packageName)
 	require.NoError(t, err)
 
-	second, err := parsePackage(nil, gomod, packageName)
+	second, err := parser.ParsePackage(gomod, packageName)
 	require.NoError(t, err)
 	assert.Same(t, first, second)
 
-	Forget(gomod, packageName)
+	parser.Forget(gomod, packageName)
+	assert.False(t, parser.IsLoaded(gomod, packageName))
 
-	third, err := parsePackage(nil, gomod, packageName)
+	third, err := parser.ParsePackage(gomod, packageName)
 	require.NoError(t, err)
 	assert.NotSame(t, first, third)
 }
 
 func TestParsePackageDoesNotMemoizeErrors(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	require.NoError(t, err)
+	gomod := moduleNamespace(t)
 
-	gomod := config.Namespace{Name: "github.com/foomo/gotsrpc/v3", Path: root}
 	const packageName = "github.com/foomo/gotsrpc/v3/does/not/exist"
 
-	_, err = parsePackage(nil, gomod, packageName)
+	_, err := parser.ParsePackage(gomod, packageName)
 	require.Error(t, err)
-	assert.NotContains(t, loadedPackages, gomod.Path+"\x00"+packageName)
+	assert.False(t, parser.IsLoaded(gomod, packageName))
 }
