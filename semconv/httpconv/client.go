@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/semconv/v1.41.0/rpcconv"
+	"go.opentelemetry.io/otel/semconv/v1.45.0/rpcconv"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/foomo/gotsrpc/v3/semconv"
@@ -48,11 +48,7 @@ func NewClient(opts ...semconv.Option) *Client {
 func (c *Client) Start(ctx context.Context, method string) (context.Context, *ClientCall) {
 	ctx, span := c.tracer.Start(ctx, c.service+"/"+method,
 		trace.WithSpanKind(trace.SpanKindClient),
-		trace.WithAttributes(
-			semconv.RPCSystemGoTSRPC,
-			semconv.RPCMethod(c.service, method),
-			semconv.Package(c.pkg),
-		),
+		trace.WithAttributes(semconv.CallAttrs(c.pkg, c.service, method)...),
 	)
 
 	return ctx, &ClientCall{
@@ -72,6 +68,7 @@ type ClientCall struct {
 	method  string
 	start   time.Time
 	errType string
+	errCode int
 }
 
 // Inject writes the current trace context into the outgoing request headers.
@@ -109,18 +106,23 @@ func (cc *ClientCall) RecordError(err error, code int) {
 
 	et := semconv.ErrorType(err)
 	cc.errType = et.Value.AsString()
+	cc.errCode = code
 	cc.span.SetStatus(codes.Error, err.Error())
-	cc.span.SetAttributes(et, semconv.GoTSRPCErrorCode(code))
+	cc.span.SetAttributes(et)
+
+	if code != 0 {
+		cc.span.SetAttributes(semconv.RPCStatusCode(code))
+	}
 }
 
 // End records the RPC duration metric and finishes the span.
 func (cc *ClientCall) End() {
-	attrs := []attribute.KeyValue{
-		semconv.RPCSystemGoTSRPC,
-		semconv.RPCMethod(cc.c.service, cc.method),
-	}
+	attrs := semconv.CallAttrs(cc.c.pkg, cc.c.service, cc.method)
 	if cc.errType != "" {
 		attrs = append(attrs, semconv.ErrorTypeString(cc.errType))
+		if cc.errCode != 0 {
+			attrs = append(attrs, semconv.RPCStatusCode(cc.errCode))
+		}
 	}
 
 	cc.c.duration.RecordSet(cc.ctx, time.Since(cc.start).Seconds(), attribute.NewSet(attrs...))

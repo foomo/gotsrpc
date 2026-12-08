@@ -9,7 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/semconv/v1.41.0/rpcconv"
+	"go.opentelemetry.io/otel/semconv/v1.45.0/rpcconv"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/foomo/gotsrpc/v3/semconv"
@@ -58,12 +58,8 @@ func (s *Server) Start(_ http.ResponseWriter, r *http.Request, method string) (*
 
 	ctx, span := s.tracer.Start(ctx, s.service+"/"+method,
 		trace.WithSpanKind(trace.SpanKindServer),
-		trace.WithAttributes(
-			semconv.RPCSystemGoTSRPC,
-			semconv.RPCMethod(s.service, method),
-			semconv.Package(s.pkg),
-			semconv.Encoding(semconv.EncodingFromContentType(r.Header.Get("Content-Type"))),
-		),
+		trace.WithAttributes(semconv.CallAttrs(s.pkg, s.service, method)...),
+		trace.WithAttributes(semconv.Encoding(semconv.EncodingFromContentType(r.Header.Get("Content-Type")))),
 	)
 
 	return r.WithContext(ctx), &ServerCall{
@@ -86,6 +82,7 @@ type ServerCall struct {
 	start     time.Time
 	execStart time.Time
 	errType   string
+	errCode   int
 	logged    bool
 }
 
@@ -119,8 +116,14 @@ func (c *ServerCall) RecordError(err error, code int) {
 
 	et := semconv.ErrorType(err)
 	c.errType = et.Value.AsString()
+	c.errCode = code
 	c.span.SetStatus(codes.Error, err.Error())
-	c.span.SetAttributes(et, semconv.GoTSRPCErrorCode(code))
+	c.span.SetAttributes(et)
+
+	if code != 0 {
+		c.span.SetAttributes(semconv.RPCStatusCode(code))
+	}
+
 	c.log(err)
 }
 
@@ -156,12 +159,12 @@ func (c *ServerCall) NotFound() {
 
 // End records the RPC duration metric and finishes the span.
 func (c *ServerCall) End() {
-	attrs := []attribute.KeyValue{
-		semconv.RPCSystemGoTSRPC,
-		semconv.RPCMethod(c.s.service, c.method),
-	}
+	attrs := semconv.CallAttrs(c.s.pkg, c.s.service, c.method)
 	if c.errType != "" {
 		attrs = append(attrs, semconv.ErrorTypeString(c.errType))
+		if c.errCode != 0 {
+			attrs = append(attrs, semconv.RPCStatusCode(c.errCode))
+		}
 	}
 
 	c.s.duration.RecordSet(c.ctx, time.Since(c.start).Seconds(), attribute.NewSet(attrs...))
