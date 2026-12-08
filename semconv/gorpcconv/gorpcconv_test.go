@@ -99,9 +99,9 @@ func TestServer_ErrorLifecycle(t *testing.T) {
 
 	span := h.recorder.Ended()[0]
 	assert.Equal(t, codes.Error, span.Status().Code)
-	code, ok := attrValue(span.Attributes(), "gotsrpc.error.code")
+	code, ok := attrValue(span.Attributes(), "rpc.status_code")
 	require.True(t, ok)
-	assert.Equal(t, int64(500), code.AsInt64())
+	assert.Equal(t, "500", code.AsString())
 }
 
 func TestClient_SuccessLifecycle(t *testing.T) {
@@ -131,7 +131,70 @@ func TestClient_ErrorLifecycle(t *testing.T) {
 
 	span := h.recorder.Ended()[0]
 	assert.Equal(t, codes.Error, span.Status().Code)
-	code, ok := attrValue(span.Attributes(), "gotsrpc.error.code")
+	code, ok := attrValue(span.Attributes(), "rpc.status_code")
 	require.True(t, ok)
-	assert.Equal(t, int64(502), code.AsInt64())
+	assert.Equal(t, "502", code.AsString())
+}
+
+func TestMetrics_PackageAndErrorCode(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness()
+
+	srv := gorpcconv.NewServer("github.com/foo/bar", "UserService", h.opts...)
+	scall := srv.Handle("GetUser")
+	scall.RecordError(errors.New("boom"), 42)
+	scall.End()
+
+	client := gorpcconv.NewClient(append(h.opts, semconv.WithClientService("github.com/foo/bar", "UserService"))...)
+	ccall := client.Start("GetUser")
+	ccall.RecordError(errors.New("bad gateway"), 7)
+	ccall.End()
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, h.reader.Collect(t.Context(), &rm))
+
+	seen := map[string]bool{}
+
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			hist, ok := m.Data.(metricdata.Histogram[float64])
+			require.True(t, ok)
+			require.Len(t, hist.DataPoints, 1)
+
+			attrs := hist.DataPoints[0].Attributes.ToSlice()
+			pkg, ok := attrValue(attrs, "gotsrpc.package")
+			require.True(t, ok, m.Name)
+			assert.Equal(t, "github.com/foo/bar", pkg.AsString())
+
+			wantCode := map[string]string{
+				"rpc.server.call.duration": "42",
+				"rpc.client.call.duration": "7",
+			}[m.Name]
+			code, ok := attrValue(attrs, "rpc.status_code")
+			require.True(t, ok, m.Name)
+			assert.Equal(t, wantCode, code.AsString(), m.Name)
+
+			seen[m.Name] = true
+		}
+	}
+
+	assert.True(t, seen["rpc.server.call.duration"])
+	assert.True(t, seen["rpc.client.call.duration"])
+}
+
+func TestClient_ErrorWithoutCode(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness()
+
+	client := gorpcconv.NewClient(append(h.opts, semconv.WithClientService("pkg", "Svc"))...)
+	call := client.Start("M")
+	call.RecordError(errors.New("boom"), 0)
+	call.End()
+
+	span := h.recorder.Ended()[0]
+	assert.Equal(t, codes.Error, span.Status().Code)
+	_, ok := attrValue(span.Attributes(), "rpc.status_code")
+	assert.False(t, ok)
 }

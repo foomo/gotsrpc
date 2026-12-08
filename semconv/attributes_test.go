@@ -7,6 +7,7 @@ import (
 
 	"github.com/foomo/gotsrpc/v3/semconv"
 	"github.com/stretchr/testify/assert"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func TestRPCMethod(t *testing.T) {
@@ -51,6 +52,32 @@ func TestGoTSRPCErrorCode(t *testing.T) {
 	kv := semconv.GoTSRPCErrorCode(500)
 	assert.Equal(t, "gotsrpc.error.code", string(kv.Key))
 	assert.Equal(t, int64(500), kv.Value.AsInt64())
+}
+
+func TestRPCStatusCode(t *testing.T) {
+	t.Parallel()
+
+	kv := semconv.RPCStatusCode(500)
+	assert.Equal(t, "rpc.status_code", string(kv.Key))
+	assert.Equal(t, "500", kv.Value.AsString())
+}
+
+func TestCallAttrs(t *testing.T) {
+	t.Parallel()
+
+	keys := func(attrs []attribute.KeyValue) []string {
+		out := make([]string, 0, len(attrs))
+		for _, a := range attrs {
+			out = append(out, string(a.Key))
+		}
+
+		return out
+	}
+
+	assert.Equal(t, []string{"rpc.system.name", "rpc.method", "gotsrpc.package"},
+		keys(semconv.CallAttrs("github.com/foo/bar", "Svc", "M")))
+	assert.Equal(t, []string{"rpc.system.name", "rpc.method"},
+		keys(semconv.CallAttrs("", "Svc", "M")))
 }
 
 func TestDurationAttrs(t *testing.T) {

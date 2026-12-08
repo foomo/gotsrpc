@@ -1,19 +1,23 @@
 package semconv
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	otelsemconv "go.opentelemetry.io/otel/semconv/v1.41.0"
+	otelsemconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 // gotsrpc-specific attribute keys (no OpenTelemetry equivalent). Standard RPC
 // and error attributes are reused from otelsemconv (see RPCSystemGoTSRPC,
 // RPCMethod, ErrorType below) rather than redefined here.
 const (
-	PackageKey   = attribute.Key("gotsrpc.package")
-	EncodingKey  = attribute.Key("gotsrpc.encoding")
+	PackageKey  = attribute.Key("gotsrpc.package")
+	EncodingKey = attribute.Key("gotsrpc.encoding")
+
+	// Deprecated: gotsrpc error codes are reported as the OpenTelemetry
+	// rpc.status_code attribute; use RPCStatusCode.
 	ErrorCodeKey = attribute.Key("gotsrpc.error.code")
 
 	// Span-only serialization timing/size attributes (microseconds / bytes).
@@ -35,10 +39,34 @@ func RPCMethod(service, method string) attribute.KeyValue {
 	return otelsemconv.RPCMethod(service + "/" + method)
 }
 
+// CallAttrs returns the attributes shared by every gotsrpc span and duration
+// metric: rpc.system.name, rpc.method and gotsrpc.package. gotsrpc.package is
+// omitted when pkg is empty (a client built without WithClientService), as
+// OpenTelemetry attributes are not set without a value.
+func CallAttrs(pkg, service, method string) []attribute.KeyValue {
+	// Capacity leaves room for error.type and rpc.status_code added in End.
+	attrs := make([]attribute.KeyValue, 2, 5)
+	attrs[0], attrs[1] = RPCSystemGoTSRPC, RPCMethod(service, method)
+
+	if pkg != "" {
+		attrs = append(attrs, Package(pkg))
+	}
+
+	return attrs
+}
+
 // ErrorType returns the OpenTelemetry error.type attribute derived from err
 // (handles wrapping, an optional ErrorType() string method, and reflection).
 func ErrorType(err error) attribute.KeyValue {
 	return otelsemconv.ErrorType(err)
+}
+
+// RPCStatusCode returns the OpenTelemetry rpc.status_code attribute for a
+// gotsrpc error code. In gotsrpc it is set only for failed calls that carry an
+// error code (ErrorCode() int, default 1); code 0 means "no code" and callers
+// omit the attribute.
+func RPCStatusCode(code int) attribute.KeyValue {
+	return otelsemconv.RPCStatusCode(strconv.Itoa(code))
 }
 
 // ErrorTypeString returns the OpenTelemetry error.type attribute for a
@@ -55,6 +83,9 @@ func Package(pkg string) attribute.KeyValue { return PackageKey.String(pkg) }
 func Encoding(encoding string) attribute.KeyValue { return EncodingKey.String(encoding) }
 
 // GoTSRPCErrorCode returns the gotsrpc.error.code attribute.
+//
+// Deprecated: gotsrpc error codes are reported as the OpenTelemetry
+// rpc.status_code attribute; use RPCStatusCode.
 func GoTSRPCErrorCode(code int) attribute.KeyValue { return ErrorCodeKey.Int(code) }
 
 // ExecutionMicros returns the gotsrpc.execution_us span attribute.
