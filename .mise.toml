@@ -6,17 +6,19 @@ minimum_release_age = "7d"
 [tools]
 # https://mise-tools.jdx.dev/tools/actionlint
 actionlint = "1.7.12"
+# https://mise-tools.jdx.dev/tools/go
+go = "1.27.4"
 # https://mise-tools.jdx.dev/tools/bun
-bun = "1.4.4"
+bun = "1.4.5"
 # https://mise-tools.jdx.dev/tools/golangci-lint
 golangci-lint = "2.15.0"
 # https://mise-tools.jdx.dev/tools/jsonschema
-jsonschema = "17.3.0"
+jsonschema = "17.3.3"
 # https://mise-tools.jdx.dev/tools/lefthook
-lefthook = "2.2.2"
+lefthook = "2.2.4"
 # https://mise-tools.jdx.dev/tools/goreleaser
-goreleaser = "2.19.0"
+goreleaser = "2.20.3"
 # https://mise-tools.jdx.dev/tools/osv-scanner
-osv-scanner = "2.7.0"
+osv-scanner = "2.7.1"
 # https://github.com/oligot/go-mod-upgrade/releases
 "github:oligot/go-mod-upgrade" = "0.13.0"
